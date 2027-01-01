@@ -1,0 +1,103 @@
+{
+  "scramjetCommit": "37989f47c2153388fcd5e0ebbbe8b8412a5d9a5c",
+  "webbloxCommit": "2a6ce05ed603c354f0dc6684b082c00ad69ebd6b",
+  "epoxyVersion": "3.0.2",
+  "assets": [
+    {
+      "path": "scramjet/assets/prox/7yjvt7.js",
+      "url": "https://cdn.jsdelivr.net/gh/hiwa1do/scramjet-browser@37989f47c2153388fcd5e0ebbbe8b8412a5d9a5c/assets/prox/7yjvt7.js",
+      "sha256": "Oltaxtx75rIGPqsfdj0zP5xAUJww2mxCef/Ex38zF/k=",
+      "size": 11532
+    },
+    {
+      "path": "scramjet/assets/prox/fks12s.js",
+      "url": "https://cdn.jsdelivr.net/gh/hiwa1do/scramjet-browser@37989f47c2153388fcd5e0ebbbe8b8412a5d9a5c/assets/prox/fks12s.js",
+      "sha256": "G2pz8vb5ewr3OCRlRTZjvRFOk9Sl4XGX1F5P1Yf5aNY=",
+      "size": 8323
+    },
+    {
+      "path": "scramjet/assets/prox/ik0qm3.js",
+      "url": "https://cdn.jsdelivr.net/gh/hiwa1do/scramjet-browser@37989f47c2153388fcd5e0ebbbe8b8412a5d9a5c/assets/prox/ik0qm3.js",
+      "sha256": "/xLQIbXKDujCnplwtPrxDasDDEFjYkZP6CNzKx0ZaI4=",
+      "size": 368710
+    },
+    {
+      "path": "scramjet/assets/prox/index.mjs",
+      "url": "https://cdn.jsdelivr.net/gh/hiwa1do/scramjet-browser@37989f47c2153388fcd5e0ebbbe8b8412a5d9a5c/assets/prox/index.mjs",
+      "sha256": "EWiHIxS57UiH4utg9NqH2q7KW/ku+lyJ8rRajAaabh8=",
+      "size": 2110969
+    },
+    {
+      "path": "scramjet/assets/prox/myy6pq.js",
+      "url": "https://cdn.jsdelivr.net/gh/hiwa1do/scramjet-browser@37989f47c2153388fcd5e0ebbbe8b8412a5d9a5c/assets/prox/myy6pq.js",
+      "sha256": "tr3jYXDmftB6JdaR81BT0SPLct1OIs0CQ8NI+k4SUF8=",
+      "size": 30226
+    },
+    {
+      "path": "scramjet/assets/prox/sw.js",
+      "url": "https://cdn.jsdelivr.net/gh/hiwa1do/scramjet-browser@37989f47c2153388fcd5e0ebbbe8b8412a5d9a5c/assets/prox/sw.js",
+      "sha256": "AuGFDQnPZTSix/ifApWNPVf1zk+L2XVnM6GspU8JOdw=",
+      "size": 5785
+    },
+    {
+      "path": "scramjet/assets/prox/sw-app.js",
+      "url": "https://cdn.jsdelivr.net/gh/hiwa1do/scramjet-browser@37989f47c2153388fcd5e0ebbbe8b8412a5d9a5c/assets/prox/sw-app.js",
+      "sha256": "ErgyiQ56bpJukgFdkxx/2HtQX6Xrt766pmpDA//LdTo=",
+      "size": 1221
+    },
+    {
+      "path": "scramjet/assets/prox/wilqi3.wasm",
+      "url": "https://cdn.jsdelivr.net/gh/hiwa1do/scramjet-browser@37989f47c2153388fcd5e0ebbbe8b8412a5d9a5c/assets/prox/wilqi3.wasm",
+      "sha256": "0LEoTAJ33ZIvUN6tSEBFKjfpzIceUkTaqgixPTE01qI=",
+      "size": 586279
+    },
+    {
+      "path": "scramjet/index.html",
+      "url": "https://cdn.jsdelivr.net/gh/hiwa1do/scramjet-browser@37989f47c2153388fcd5e0ebbbe8b8412a5d9a5c/index.html",
+      "sha256": "zF2d927aQ4o9FdRHCRw21kAyoivhWISEG26tkmc+b1M=",
+      "size": 44848
+    },
+    {
+      "path": "scramjet/sw.js",
+      "url": "https://cdn.jsdelivr.net/gh/hiwa1do/scramjet-browser@37989f47c2153388fcd5e0ebbbe8b8412a5d9a5c/sw.js",
+      "sha256": "+tvgtu2cuHbL1Cj+xGljI30Rn8w9GsT2wKKPBLZT9rg=",
+      "size": 2070
+    },
+    {
+      "path": "scramjet/x7q2.js",
+      "url": "https://cdn.jsdelivr.net/gh/hiwa1do/scramjet-browser@37989f47c2153388fcd5e0ebbbe8b8412a5d9a5c/x7q2.js",
+      "sha256": "dNHYjPCsmsNmAFRtPXiIDj5/z4tKALuMdKMx4RXqQwA=",
+      "size": 1494
+    },
+    {
+      "path": "webblox/host.css",
+      "url": "https://cdn.jsdelivr.net/gh/x8rr/webblox-built@2a6ce05ed603c354f0dc6684b082c00ad69ebd6b/webblox/host.css",
+      "sha256": "xbZC35sDJ//XR/povBAnEjnYGCnjWltABY9BULMNrW0=",
+      "size": 4759
+    },
+    {
+      "path": "webblox/host.js",
+      "url": "https://cdn.jsdelivr.net/gh/x8rr/webblox-built@2a6ce05ed603c354f0dc6684b082c00ad69ebd6b/webblox/host.js",
+      "sha256": "HVmCKr3NB636h705Z3YP+TzzHk/9jxxjFFhE7arYqnU=",
+      "size": 23748
+    },
+    {
+      "path": "webblox/index.html",
+      "url": "https://cdn.jsdelivr.net/gh/x8rr/webblox-built@2a6ce05ed603c354f0dc6684b082c00ad69ebd6b/webblox/index.html",
+      "sha256": "1yRY4to0Ybj3t6h70rdFrTxdHl7yZTuWuqbSleDMMnc=",
+      "size": 1885
+    },
+    {
+      "path": "webblox/sw.js",
+      "url": "https://cdn.jsdelivr.net/gh/x8rr/webblox-built@2a6ce05ed603c354f0dc6684b082c00ad69ebd6b/webblox/sw.js",
+      "sha256": "x7h/EdAF1bDWWy70izSdOgt+82G9zatmr7cpUVnBh+k=",
+      "size": 4192
+    },
+    {
+      "path": "epoxy/index.mjs",
+      "url": "https://cdn.jsdelivr.net/npm/@mercuryworkshop/epoxy-transport@3.0.2/dist/index.mjs",
+      "sha256": "o6aa84ysN0hT13sLiy5QJKHb+xBioMaB8olok50ye1Q=",
+      "size": 1717621
+    }
+  ]
+}

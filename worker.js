@@ -1,6 +1,8 @@
-import { connect } from "cloudflare:sockets";
+import { readFile } from "node:fs/promises";
+import { captureLoginToken } from "./src/session.js";
 
-const DEFAULT_WISP_PATH = "/wisp/";
+const DEFAULT_WISP_URL = "wss://overcloaked.org/wisp/";
+const TESTER_FILES = new Set(["index.html", "style.css", "app.js", "probe.js", "scramjet.js"]);
 
 const SCRAMJET_REPO = "https://cdn.jsdelivr.net/gh/hiwa1do/scramjet-browser@HEAD";
 const WEBBLOX_REPO = "https://cdn.jsdelivr.net/gh/x8rr/webblox-built@main/webblox";
@@ -31,452 +33,7 @@ const MIME_TYPES = {
 
 let cachedEngineVersion = null;
 let engineVersionExpiry = 0;
-
-const QUEUE_SIZE = 128;
-const CONTINUE_EVERY = QUEUE_SIZE / 4;
-const HEADER_SIZE = 5;
-const EMPTY = new Uint8Array(0);
-
-function makePacket(type, streamId, payload = EMPTY) {
-  const packet = new Uint8Array(HEADER_SIZE + payload.length);
-  packet[0] = type;
-  new DataView(packet.buffer).setUint32(1, streamId >>> 0, true);
-  packet.set(payload, HEADER_SIZE);
-  return packet;
-}
-
-function makeUint32Payload(value) {
-  const payload = new Uint8Array(4);
-  new DataView(payload.buffer).setUint32(0, value >>> 0, true);
-  return payload;
-}
-
-function makeClosePayload(reason) {
-  return new Uint8Array([reason & 0xff]);
-}
-
-async function messageBytes(data) {
-  if (data instanceof ArrayBuffer) {
-    return new Uint8Array(data);
-  }
-
-  if (ArrayBuffer.isView(data)) {
-    return new Uint8Array(
-      data.buffer,
-      data.byteOffset,
-      data.byteLength
-    );
-  }
-
-  if (typeof Blob !== "undefined" && data instanceof Blob) {
-    return new Uint8Array(await data.arrayBuffer());
-  }
-
-  return null;
-}
-
-class WispSession {
-  constructor(websocket) {
-    this.websocket = websocket;
-    this.streams = new Map();
-    this.closed = false;
-    this.incoming = Promise.resolve();
-  }
-
-  send(type, streamId, payload = EMPTY) {
-    if (
-      this.closed ||
-      this.websocket.readyState !== WebSocket.OPEN
-    ) {
-      return false;
-    }
-
-    try {
-      this.websocket.send(makePacket(type, streamId, payload));
-      return true;
-    } catch (error) {
-      console.error("Wisp WebSocket send failed:", error);
-      this.shutdown(1011, "WebSocket send failed");
-      return false;
-    }
-  }
-
-  sendContinue(streamId, remaining) {
-    this.send(0x03, streamId, makeUint32Payload(remaining));
-  }
-
-  sendClose(streamId, reason) {
-    this.send(0x04, streamId, makeClosePayload(reason));
-  }
-
-  attach() {
-    this.websocket.binaryType = "arraybuffer";
-
-    this.websocket.addEventListener("message", event => {
-      this.incoming = this.incoming
-        .then(() => this.handleMessage(event.data))
-        .catch(error => {
-          console.error("Wisp message handler failed:", error);
-          this.shutdown(1011, "Internal Wisp error");
-        });
-    });
-
-    this.websocket.addEventListener("close", () => {
-      this.shutdown(1000, "WebSocket closed", false);
-    });
-
-    this.websocket.addEventListener("error", () => {
-      this.shutdown(1011, "WebSocket error", false);
-    });
-
-    this.sendContinue(0, QUEUE_SIZE);
-  }
-
-  async handleMessage(raw) {
-    if (this.closed) return;
-
-    const data = await messageBytes(raw);
-
-    if (!data) return;
-
-    if (data.byteLength < HEADER_SIZE) {
-      this.shutdown(1002, "Malformed Wisp packet");
-      return;
-    }
-
-    const type = data[0];
-
-    const streamId = new DataView(
-      data.buffer,
-      data.byteOffset,
-      data.byteLength
-    ).getUint32(1, true);
-
-    const payload = data.subarray(HEADER_SIZE);
-
-    if (type === 0x01) {
-      this.handleConnect(streamId, payload);
-      return;
-    }
-
-    if (type === 0x02) {
-      const stream = this.streams.get(streamId);
-
-      if (stream) {
-        await this.enqueue(stream, payload.slice());
-      }
-
-      return;
-    }
-
-    if (type === 0x04) {
-      this.closeStream(streamId);
-    }
-  }
-
-  handleConnect(streamId, payload) {
-    if (
-      streamId === 0 ||
-      this.streams.has(streamId) ||
-      payload.byteLength < 4
-    ) {
-      this.sendClose(streamId, 0x41);
-      return;
-    }
-
-    const view = new DataView(
-      payload.buffer,
-      payload.byteOffset,
-      payload.byteLength
-    );
-
-    const streamType = payload[0];
-    const port = view.getUint16(1, true);
-
-    let hostname;
-
-    try {
-      hostname = new TextDecoder("utf-8", {
-        fatal: true
-      }).decode(payload.subarray(3));
-    } catch {
-      this.sendClose(streamId, 0x41);
-      return;
-    }
-
-    if (
-      streamType !== 0x01 ||
-      !hostname ||
-      hostname.length > 253 ||
-      /[\s\u0000-\u001f\u007f/\\]/.test(hostname) ||
-      port < 1 ||
-      port > 65535
-    ) {
-      this.sendClose(streamId, 0x41);
-      return;
-    }
-
-    const stream = {
-      id: streamId,
-      hostname,
-      port,
-      socket: null,
-      reader: null,
-      writer: null,
-      queue: [],
-      dataWaiters: [],
-      spaceWaiters: [],
-      packetsSent: 0,
-      closed: false
-    };
-
-    this.streams.set(streamId, stream);
-    this.openTcpStream(stream);
-  }
-
-  async openTcpStream(stream) {
-    try {
-      const socket = connect(
-        {
-          hostname: stream.hostname,
-          port: stream.port
-        },
-        {
-          secureTransport: "off",
-          allowHalfOpen: true
-        }
-      );
-
-      stream.socket = socket;
-
-      await socket.opened;
-
-      if (this.closed || stream.closed) {
-        await socket.close().catch(() => {});
-        return;
-      }
-
-      stream.reader = socket.readable.getReader();
-      stream.writer = socket.writable.getWriter();
-
-      this.pumpClientToTcp(stream);
-      this.pumpTcpToClient(stream);
-    } catch (error) {
-      console.warn(
-        `Wisp TCP connect failed (${stream.hostname}:${stream.port}):`,
-        error
-      );
-
-      if (!stream.closed) {
-        this.sendClose(stream.id, 0x42);
-        this.closeStream(stream.id);
-      }
-
-      if (stream.socket) {
-        await stream.socket.close().catch(() => {});
-      }
-    }
-  }
-
-  async enqueue(stream, data) {
-    while (
-      stream.queue.length >= QUEUE_SIZE &&
-      !stream.closed
-    ) {
-      await new Promise(resolve => {
-        stream.spaceWaiters.push(resolve);
-      });
-    }
-
-    if (stream.closed) return;
-
-    stream.queue.push(data);
-
-    const waiter = stream.dataWaiters.shift();
-
-    if (waiter) waiter();
-  }
-
-  async dequeue(stream) {
-    while (
-      stream.queue.length === 0 &&
-      !stream.closed
-    ) {
-      await new Promise(resolve => {
-        stream.dataWaiters.push(resolve);
-      });
-    }
-
-    if (stream.closed || stream.queue.length === 0) {
-      return null;
-    }
-
-    const data = stream.queue.shift();
-    const waiter = stream.spaceWaiters.shift();
-
-    if (waiter) waiter();
-
-    return data;
-  }
-
-  wakeStream(stream) {
-    for (const resolve of stream.dataWaiters.splice(0)) {
-      resolve();
-    }
-
-    for (const resolve of stream.spaceWaiters.splice(0)) {
-      resolve();
-    }
-  }
-
-  async pumpClientToTcp(stream) {
-    try {
-      while (!stream.closed) {
-        const data = await this.dequeue(stream);
-
-        if (data === null) return;
-
-        await stream.writer.write(data);
-
-        stream.packetsSent++;
-
-        if (
-          stream.packetsSent % CONTINUE_EVERY === 0 &&
-          !stream.closed
-        ) {
-          this.sendContinue(
-            stream.id,
-            QUEUE_SIZE - stream.queue.length
-          );
-        }
-      }
-    } catch (error) {
-      if (!stream.closed) {
-        console.warn(
-          `Wisp TCP write failed (${stream.hostname}:${stream.port}):`,
-          error
-        );
-
-        this.sendClose(stream.id, 0x03);
-        this.closeStream(stream.id);
-      }
-    }
-  }
-
-  async pumpTcpToClient(stream) {
-    try {
-      while (!stream.closed) {
-        const result = await stream.reader.read();
-
-        if (result.done) break;
-
-        const chunk = result.value;
-
-        if (chunk && chunk.byteLength > 0) {
-          if (!this.send(0x02, stream.id, chunk)) {
-            return;
-          }
-        }
-      }
-
-      if (!stream.closed) {
-        this.sendClose(stream.id, 0x02);
-        this.closeStream(stream.id);
-      }
-    } catch (error) {
-      if (!stream.closed) {
-        console.warn(
-          `Wisp TCP read failed (${stream.hostname}:${stream.port}):`,
-          error
-        );
-
-        this.sendClose(stream.id, 0x03);
-        this.closeStream(stream.id);
-      }
-    }
-  }
-
-  closeStream(streamId) {
-    const stream = this.streams.get(streamId);
-
-    if (!stream) return;
-
-    this.streams.delete(streamId);
-
-    stream.closed = true;
-    stream.queue.length = 0;
-
-    this.wakeStream(stream);
-
-    if (stream.socket) {
-      stream.socket.close().catch(() => {});
-    }
-  }
-
-  shutdown(
-    code = 1000,
-    reason = "Closed",
-    closeWebSocket = true
-  ) {
-    if (this.closed) return;
-
-    this.closed = true;
-
-    for (const streamId of Array.from(this.streams.keys())) {
-      this.closeStream(streamId);
-    }
-
-    if (
-      closeWebSocket &&
-      this.websocket.readyState === WebSocket.OPEN
-    ) {
-      try {
-        this.websocket.close(code, reason.slice(0, 100));
-      } catch {}
-    }
-  }
-}
-
-async function serveWisp(request) {
-  const url = new URL(request.url);
-
-  if (
-    request.headers.get("Upgrade")?.toLowerCase() !== "websocket"
-  ) {
-    return new Response(
-      '<!DOCTYPE html><html><head><title>wisp.js Server</title><style>* {font-family:sans-serif;} body {max-width:700px;}</style></head><body><h1>wisp.js Server</h1><p>This website hosts a public <a href="https://github.com/MercuryWorkshop/wisp-protocol">Wisp</a> server.</p><p>Running wisp.js.</p></body></html>',
-      {
-        status: 200,
-        headers: {
-          "Content-Type": "text/html; charset=utf-8",
-          "Cache-Control": "no-store"
-        }
-      }
-    );
-  }
-
-  if (!url.pathname.endsWith("/")) {
-    return new Response(
-      "Wisp endpoint paths must end with a slash.\n",
-      { status: 404 }
-    );
-  }
-
-  const pair = new WebSocketPair();
-
-  const client = pair[0];
-  const server = pair[1];
-
-  server.accept();
-
-  const session = new WispSession(server);
-  session.attach();
-
-  return new Response(null, {
-    status: 101,
-    webSocket: client
-  });
-}
+const engineConfigs = new Map();
 
 function getMime(path) {
   const name = path.split("/").pop() || "";
@@ -492,7 +49,7 @@ function makeHeaders(extra = {}, isolated = false) {
   const headers = new Headers(extra);
 
   headers.set("X-Content-Type-Options", "nosniff");
-  headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  if (!headers.has("Referrer-Policy")) headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   headers.set("Cross-Origin-Resource-Policy", "cross-origin");
 
   if (isolated) {
@@ -759,8 +316,7 @@ function createBloxLaunchPlugin(ManagedPlugin) {
       url.searchParams.set("gameInstanceId", launch.serverId);
     }
 
-    const wisp = new URL("${DEFAULT_WISP_PATH}", location.href);
-    wisp.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+    const wisp = new URL("${DEFAULT_WISP_URL}");
 
     url.searchParams.set("wisp", wisp.href);
 
@@ -1193,7 +749,40 @@ function createBloxLaunchPlugin(ManagedPlugin) {
 }
 `;
 
+export function retryPartialTransfers(transport) {
+  const request = transport.request.bind(transport);
+  transport.request = async (...args) => {
+    const method = String(args[1] || "GET").toUpperCase();
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await request(...args);
+      } catch (error) {
+        if (attempt >= 2 || !["GET", "HEAD"].includes(method) ||
+            !/error code 18\b|Transferred a partial file/i.test(String(error))) throw error;
+        await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
+      }
+    }
+  };
+}
+
 function patchScramjetHTML(html) {
+  // Discard the upstream relay list and ignore saved endpoints from older builds.
+  const endpoints = /var W1SP_ENDPOINTS\s*=\s*\[[^\]]*\];/;
+  const saved = "localStorage.getItem('pzW1sp')";
+  if (!endpoints.test(html) || !html.includes(saved)) {
+    throw new Error("Could not locate Scramjet's Wisp settings.");
+  }
+  html = html.replace(endpoints, `var W1SP_ENDPOINTS = [
+    "${DEFAULT_WISP_URL}"
+  ];`).replaceAll(saved, "''");
+  html = html.replace("await transport.init();", `await transport.init();
+      (${retryPartialTransfers.toString()})(transport);`);
+
+  // A cold forwarded port can take longer than the upstream 2.5 second probe.
+  html = html.replace("probeW1sp(url).then", "probeW1sp(url, 10000).then")
+    .replace("No relay accepted a connection. Reload the page to retry.",
+      "Could not connect to overcloaked.org. Check that the relay is available and this site allows WebSocket connections.");
+
   const styleEnd = html.indexOf("</style>");
 
   if (styleEnd < 0) {
@@ -1208,6 +797,8 @@ function patchScramjetHTML(html) {
 #pz-home {
   display: none !important;
 }
+
+
 #pz-main {
   flex: 1 1 auto !important;
   width: 100%;
@@ -1269,13 +860,24 @@ body.bare #pz-main {
 
   html = html.replace(
     bootMarker,
-    "function boot() {\n  enterBareMode();\n  handleHashTarget();"
+    `function boot() {
+  import('/session.js').then(function(module) {
+    module.installSessionUI({
+      initialToken: window.__webbloxTakeLoginToken ? window.__webbloxTakeLoginToken() : undefined,
+      getController: function() { return controller && tabs.length ? controller : null; },
+      getTransport: function() { return proxyTransport; },
+      navigate: function(url) { navigate(url); }
+    });
+    delete window.__webbloxTakeLoginToken;
+  }).catch(function() { toast('Cookie sign-in could not load. Reload to try again.'); });
+  enterBareMode();
+  handleHashTarget();`
   );
 
   return html;
 }
 
-async function serveScramjetHome(request) {
+async function serveScramjetHome(request, login = false) {
   const upstream = await fetch(SCRAMJET_REPO + "/index.html", {
     headers: {
       Accept: "text/html"
@@ -1297,6 +899,11 @@ async function serveScramjetHome(request) {
 
   try {
     html = patchScramjetHTML(html);
+    if (login) {
+      if (!/<head(?:\s[^>]*)?>/i.test(html)) throw new Error("Login page head was not found.");
+      html = html.replace(/<head(?:\s[^>]*)?>/i, match => match +
+        `<script>window.__webbloxTakeLoginToken = (${captureLoginToken.toString()})(location, history);</script>`);
+    }
   } catch (error) {
     return makeResponse(
       "Scramjet patch error:\n" + error.message,
@@ -1314,6 +921,7 @@ async function serveScramjetHome(request) {
     {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
+      "Referrer-Policy": login ? "no-referrer" : "strict-origin-when-cross-origin",
       "X-Robots-Tag": "noindex, nofollow"
     },
     request
@@ -1332,6 +940,10 @@ async function serveScramjetFile(path, request) {
 }
 
 function patchWebbloxHost(source) {
+  source = source.replace(
+    '<p>If this site has a proxy browser, sign in to roblox.com there (choose the email one-time code), then press Sign in here.</p>',
+    '<p><a href="/login" target="_blank" rel="noopener">Sign in on Roblox</a> in a new tab, then return here and press Sign in. You can also paste a cookie below.</p>'
+  );
   source = source.replaceAll(
     "__scramjet_controller",
     SCRAMJET_COOKIE_DB
@@ -1524,7 +1136,10 @@ function patchWebbloxHost(source) {
 
   source = source.replace(
     bootCall,
-    "await ensureSession();\n  startSessionWatcher();"
+    `await ensureSession();
+  startSessionWatcher();
+  const { installGameControls } = await import("./controls.js");
+  installGameControls(document.getElementById("canvas"));`
   );
 
   return source;
@@ -1657,26 +1272,70 @@ async function serveEngineFile(filename, request) {
     );
   }
 
-  for (const candidate of engineCandidates(version, filename)) {
-    try {
-      const result = await proxy(
-        candidate,
-        request,
-        {
-          "Content-Type": getMime(filename),
-          "Cache-Control": "public, max-age=3600"
-        },
-        true
-      );
-
-      if (result.ok || result.status === 206) {
-        return result;
+  // Patch configuration is required before Roblox can start. Read it fully
+  // before sending headers, retry transient CDN failures, and cache only valid
+  // JSON for this exact engine build. A failed request must never be cached.
+  if (filename.startsWith("content/configs/") && filename.endsWith(".json")) {
+    const key = version + "/" + filename;
+    let text = engineConfigs.get(key);
+    if (!text) {
+      for (let attempt = 0; attempt < 3 && !text; attempt++) {
+        if (attempt) await new Promise(resolve => setTimeout(resolve, 250 * attempt));
+        for (const candidate of engineCandidates(version, filename)) {
+          try {
+            const response = await fetch(candidate, {
+              headers: { Accept: "application/json", "Cache-Control": "no-cache" },
+              signal: AbortSignal.timeout(15000)
+            });
+            if (!response.ok) {
+              await response.body?.cancel();
+              continue;
+            }
+            const body = await response.text();
+            const config = JSON.parse(body);
+            if (!config || typeof config !== "object" || Array.isArray(config)) continue;
+            if (filename.endsWith("/InExperiencePatchConfig.json") &&
+                (!config.LocalAssetURI || !config.LocalAssetHash)) continue;
+            text = body;
+            engineConfigs.set(key, text);
+            break;
+          } catch {
+            // A truncated body or invalid JSON is retried before responding.
+          }
+        }
       }
+    }
+    return makeResponse(text || "Could not download engine configuration: " + filename,
+      text ? 200 : 502, {
+        "Content-Type": text ? "application/json; charset=utf-8" : "text/plain; charset=utf-8",
+        "Cache-Control": "no-store"
+      }, request, true);
+  }
 
+  // Complete smaller engine assets before replying. Otherwise a dropped CDN
+  // connection leaves the client with a successful status and a partial shader
+  // or font. Large WebAssembly binaries retain streaming behavior.
+  const buffered = !filename.endsWith(".wasm") && !filename.endsWith(".wasm.br");
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await new Promise(resolve => setTimeout(resolve, 250 * attempt));
+    for (const candidate of engineCandidates(version, filename)) {
       try {
+        const result = await proxy(candidate, request, {
+          "Content-Type": getMime(filename),
+          "Cache-Control": "no-cache"
+        }, true);
+        if (result.ok || result.status === 206) {
+          if (!buffered || request.method === "HEAD") return result;
+          const body = await result.arrayBuffer();
+          const headers = new Headers(result.headers);
+          headers.set("Content-Length", String(body.byteLength));
+          return new Response(body, { status: result.status, headers });
+        }
         await result.body?.cancel();
-      } catch {}
-    } catch {}
+      } catch {
+        // Retry unsuccessful statuses and failures while consuming the body.
+      }
+    }
   }
 
   return makeResponse(
@@ -1684,7 +1343,8 @@ async function serveEngineFile(filename, request) {
       "\nEngine version: " + version,
     404,
     {
-      "Content-Type": "text/plain; charset=utf-8"
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "no-store"
     },
     request,
     true
@@ -1770,7 +1430,7 @@ function redirect(url) {
 }
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, { localRelay = true } = {}) {
     try {
       if (
         request.method !== "GET" &&
@@ -1802,12 +1462,49 @@ export default {
         );
       }
 
+      if (pathname === "/wisp-tester") {
+        return redirect("/wisp-tester/");
+      }
+
+      if (pathname === "/session.js") {
+        const content = await readFile(new URL("./src/session.js", import.meta.url));
+        return makeResponse(content, 200, {
+          "Content-Type": "application/javascript; charset=utf-8",
+          "Cache-Control": "no-store"
+        }, request);
+      }
+
+      if (pathname.startsWith("/wisp-tester/")) {
+        const file = pathname.slice("/wisp-tester/".length) || "index.html";
+        if (TESTER_FILES.has(file)) {
+          let content = await readFile(new URL("./src/tester/" + file, import.meta.url));
+          if (file === "index.html" && !localRelay) {
+            content = content.toString()
+              .replace('<html lang="en">', `<html lang="en" data-relay="${DEFAULT_WISP_URL}">`)
+              .replace("Use this server", "Use Overcloaked")
+              .replace("For this site’s own <code>/wisp/</code> endpoint, the server also checks its listener directly. “Wisp detected on server” means the listener answered but the browser couldn’t confirm the public connection.",
+                "This site uses Overcloaked for Wisp. The test connects directly from your browser to the selected relay.");
+          }
+          return makeResponse(content, 200, {
+            "Content-Type": getMime(file),
+            "Cache-Control": "no-cache",
+            "Content-Security-Policy": file === "scramjet.js"
+              ? "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' data: ws: wss:"
+              : "default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; base-uri 'none'; form-action 'none'"
+          }, request);
+        }
+      }
+
       if (pathname === "/wisp") {
         return redirect(new URL("/wisp/", url.origin).href);
       }
 
       if (pathname === "/wisp/") {
-        return serveWisp(request);
+        if (!localRelay) {
+          return makeResponse("Use " + DEFAULT_WISP_URL + " for Wisp connections.\n", 501,
+            { "Cache-Control": "no-store" }, request);
+        }
+        return makeResponse("Webblox Wisp server\n", 200, { "Cache-Control": "no-store" }, request);
       }
 
       if (
@@ -1815,6 +1512,15 @@ export default {
         pathname === "/index.html"
       ) {
         return serveScramjetHome(request);
+      }
+
+      if (pathname === "/login") {
+        if (!url.searchParams.has("token")) {
+          return redirect("/#url:" + encodeURIComponent("https://www.roblox.com/login"));
+        }
+        const response = await serveScramjetHome(request, true);
+        response.headers.set("Referrer-Policy", "no-referrer");
+        return response;
       }
 
       if (
@@ -1880,14 +1586,10 @@ export default {
         return redirect(destination.href);
       }
 
-      if (pathname === "/blox/") {
-        if (!url.searchParams.has("wisp")) {
+      if (pathname === "/blox/" || pathname === "/blox/index.html") {
+        if (!url.searchParams.get("wisp")) {
           const destination = new URL(request.url);
-          const wisp = new URL(DEFAULT_WISP_PATH, url.origin);
-
-          wisp.protocol = url.protocol === "https:"
-            ? "wss:"
-            : "ws:";
+          const wisp = new URL(DEFAULT_WISP_URL);
 
           destination.searchParams.set("wisp", wisp.href);
 
@@ -1901,16 +1603,16 @@ export default {
         );
       }
 
-      if (pathname === "/blox/index.html") {
-        return serveWebbloxFile(
-          "index.html",
-          request,
-          "text/html; charset=utf-8"
-        );
-      }
-
       if (pathname === "/blox/host.js") {
         return serveWebbloxHost(request);
+      }
+
+      if (pathname === "/blox/controls.js") {
+        const content = await readFile(new URL("./src/controls.js", import.meta.url));
+        return makeResponse(content, 200, {
+          "Content-Type": "application/javascript; charset=utf-8",
+          "Cache-Control": "no-cache"
+        }, request, true);
       }
 
       if (pathname === "/blox/host.css") {
@@ -1962,8 +1664,7 @@ export default {
       );
     } catch (error) {
       return makeResponse(
-        "Worker error:\n" +
-          (error.stack || error.message || String(error)),
+        "Invalid request.",
         500,
         {
           "Content-Type": "text/plain; charset=utf-8"

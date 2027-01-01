@@ -1,0 +1,24 @@
+{
+  "name": "beanblox-standalone",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "setup": "node scripts/setup-assets.mjs",
+    "setup:check": "node scripts/setup-assets.mjs --check",
+    "engine:update": "node scripts/update-engine.mjs",
+    "test": "node --test test/*.test.js",
+    "test:controls": "node scripts/check-controls.mjs",
+    "engine:prefetch": "node scripts/prefetch-engine.mjs"
+  },
+  "dependencies": {
+    "ipaddr.js": "^2.5.0",
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.0"
+  }
+}

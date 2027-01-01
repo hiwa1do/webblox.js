@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Scramjet Wisp tester · Webblox</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='12' fill='%23564fea'/%3E%3Cpath d='M8 18v4m6-10v16m6-20v24m6-20v16m6-10v4' stroke='white' stroke-width='3.3' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="icons" aria-hidden="true">
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="book" viewBox="0 0 24 24"><path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v14"/></symbol>
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M21 14A9 9 0 0 1 10 3 9 9 0 1 0 21 14Z"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+    <symbol id="target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2"/></symbol>
+    <symbol id="link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5L21 10a5 5 0 0 0-7-7l-2 2m2 6a5 5 0 0 0-7.5-.5L3 14a5 5 0 0 0 7 7l2-2"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path d="M6 4.8c0-1 1-1.5 1.8-1l12 7.2a1.2 1.2 0 0 1 0 2l-12 7.2C7 20.7 6 20.2 6 19.2Z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="plug" viewBox="0 0 24 24"><path d="M8 3v5m8-5v5M5 8h14v3a7 7 0 0 1-14 0Zm7 10v4"/></symbol>
+    <symbol id="layers" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5Zm0 5 10 5 10-5M2 17l10 5 10-5"/></symbol>
+    <symbol id="timer" viewBox="0 0 24 24"><circle cx="12" cy="14" r="8"/><path d="M10 2h4m-2 4V2m0 12 3-3m3-3 2-2"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 8 3v6c0 6-4 9-8 11-4-2-8-5-8-11V5Zm-3 10 2 2 4-4"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M6 18 18 6H7m11 0v11"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M16 5a2 2 0 0 0-2-2H6a3 3 0 0 0-3 3v8a2 2 0 0 0 2 2"/></symbol>
+  </svg>
+  <header>
+    <div class="bar">
+      <div class="brand">
+        <svg class="mark" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11"/><path d="M7 16v4m5.5-9v14M18 7v22m5.5-18v14M29 16v4"/></svg>
+        Webblox
+      </div>
+      <button id="help" type="button" aria-haspopup="dialog">
+        <svg aria-hidden="true"><use href="#book"/></svg>How it works
+      </button>
+      <button id="theme" class="icon-button" type="button" aria-label="Toggle dark mode">
+        <svg aria-hidden="true"><use href="#moon"/></svg>
+      </button>
+    </div>
+  </header>
+  <main>
+    <h1>Scramjet Wisp tester</h1>
+    <p class="intro">Check the Wisp handshake and test an HTTPS request through Scramjet.</p>
+    <form novalidate autocomplete="off">
+      <div class="labels">
+        <div class="tabs" role="group" aria-label="Number of URLs">
+          <button type="button" id="single" aria-pressed="true">Single URL</button>
+          <button type="button" id="bulk" aria-pressed="false" disabled>Bulk test</button>
+        </div>
+        <button id="local" type="button" disabled><svg aria-hidden="true"><use href="#target"/></svg><span>Use this server</span></button>
+      </div>
+      <div class="field">
+        <svg aria-hidden="true"><use href="#link"/></svg>
+        <input type="text" inputmode="url" autocapitalize="off" spellcheck="false" id="url" aria-label="Server URL" placeholder="wss://example.com/wisp/" aria-describedby="hint" required>
+        <textarea id="urls" rows="4" wrap="off" autocapitalize="off" spellcheck="false" aria-label="Server URLs, one per line" aria-describedby="hint" placeholder="wss://one.example/wisp/&#10;wss://two.example/wisp/" hidden disabled></textarea>
+        <button type="button" id="clear" class="icon-button" aria-label="Clear URL" hidden>
+          <svg aria-hidden="true"><use href="#close"/></svg>
+        </button>
+      </div>
+      <button id="submit" type="submit" disabled><svg aria-hidden="true"><use href="#play"/></svg><span>Test URL</span></button>
+      <p id="hint" aria-live="polite">Website URLs try <code>/wisp/</code> first, then <code>/</code>.</p>
+      <div class="options">
+        <label for="mode">Test mode
+          <select id="mode">
+            <option value="scramjet" selected>Scramjet HTTPS</option>
+            <option value="greeting">Greeting only</option>
+          </select>
+        </label>
+        <label for="timeout">Timeout per try
+          <select id="timeout">
+            <option value="5">5s</option>
+            <option value="15" selected>15s</option>
+            <option value="30">30s</option>
+            <option value="60">60s</option>
+          </select>
+        </label>
+      </div>
+      <noscript>Enable JavaScript to test a WebSocket connection.</noscript>
+    </form>
+    <section class="monitor" data-state="idle" aria-label="Test result">
+      <div class="display">
+        <svg class="wave" viewBox="0 -18 400 186" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="fade">
+              <stop stop-opacity="0"/><stop offset=".48"/><stop offset=".78"/><stop offset="1" stop-opacity=".08"/>
+            </linearGradient>
+          </defs>
+          <g stroke="url(#fade)"></g>
+        </svg>
+        <div role="status" aria-atomic="true">
+          <div class="eyebrow"><span class="light"></span><span id="caption">Test result</span></div>
+          <h2 id="result">Ready to test</h2>
+          <p id="detail" hidden></p>
+        </div>
+        <button id="copy-fastest" type="button" hidden><svg aria-hidden="true"><use href="#copy"/></svg><span>Copy fastest</span></button>
+      </div>
+      <dl>
+        <div><dt><svg aria-hidden="true"><use href="#plug"/></svg>Browser</dt><dd id="socket">—</dd></div>
+        <div><dt><svg aria-hidden="true"><use href="#layers"/></svg>Protocol</dt><dd id="protocol">—</dd></div>
+        <div><dt><svg aria-hidden="true"><use href="#shield"/></svg>Scramjet</dt><dd id="scramjet">—</dd></div>
+        <div><dt><svg aria-hidden="true"><use href="#timer"/></svg>Total time</dt><dd id="elapsed">—</dd></div>
+      </dl>
+      <progress id="progress" aria-label="Bulk test progress" hidden></progress>
+      <table id="results" aria-label="Bulk test results" hidden>
+        <thead>
+          <tr>
+            <th scope="col" aria-label="Rank">#</th>
+            <th scope="col">Server URL</th>
+            <th scope="col">Result</th>
+            <th scope="col" aria-sort="ascending">Total time ↑</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </section>
+    <details id="attempts" hidden>
+      <summary>Connection details</summary>
+      <ol></ol>
+    </details>
+    <footer>
+      <span><svg aria-hidden="true"><use href="#shield"/></svg>No test history saved</span>
+      <a href="https://github.com/MercuryWorkshop/wisp-protocol" target="_blank" rel="noopener noreferrer">Wisp protocol<svg aria-hidden="true"><use href="#arrow"/></svg></a>
+    </footer>
+  </main>
+  <dialog aria-labelledby="help-title">
+    <form method="dialog"><button class="icon-button" aria-label="Close"><svg aria-hidden="true"><use href="#close"/></svg></button></form>
+    <h2 id="help-title">How it works</h2>
+    <h3>Choose an endpoint</h3>
+    <p>Enter a site like <code>https://example.com</code> to check <code>/wisp/</code> and then <code>/</code> if needed. For a custom relay, enter its WebSocket URL.</p>
+    <h3>Compare servers</h3>
+    <p>Choose <strong>Bulk test</strong> and paste one URL per line. Blank lines and duplicate checks are skipped. Up to three servers run at once. Total time starts when each test begins and includes retries and the selected checks. The fastest successful result stays on top.</p>
+    <p><strong>Copy fastest</strong> copies the working WebSocket URL, including any hidden query. Cancel keeps completed results.</p>
+    <h3>Scramjet HTTPS</h3>
+    <p>After a Wisp greeting, Webblox’s Scramjet transport fetches its service worker from <code>cdn.jsdelivr.net</code> through the relay. The tester checks the response without running the downloaded script.</p>
+    <p>Scramjet adds a trailing slash and uses <code>wss://</code> on secure pages. Each step gets its own timeout.</p>
+    <h3>Greeting only</h3>
+    <p>Check the first Wisp packet without opening a proxy stream. This mode preserves explicit WebSocket URLs, including query parameters.</p>
+    <p>For this site’s own <code>/wisp/</code> endpoint, the server also checks its listener directly. “Wisp detected on server” means the listener answered but the browser couldn’t confirm the public connection.</p>
+    <h3>If the connection fails</h3>
+    <p>Check the path and port under Connection details. Try a longer timeout for a slow server. Some servers only allow their own site to connect. A secure page may also block insecure <code>ws://</code> addresses.</p>
+  </dialog>
+</body>
+</html>
